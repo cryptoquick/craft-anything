@@ -1923,6 +1923,36 @@ mod tests {
         (res.err().unwrap(), https_seen.load(Ordering::SeqCst), http_seen.load(Ordering::SeqCst))
     }
 
+    // ring::default_provider is deprecated (no PQ KEX). aws_lc_rs is not compiled for this crate's rustls features.
+    fn tls_server_crypto_provider() -> rustls::crypto::CryptoProvider {
+        rustls::crypto::CryptoProvider {
+            cipher_suites: rustls::crypto::ring::DEFAULT_CIPHER_SUITES.to_vec(),
+            kx_groups: rustls::crypto::ring::DEFAULT_KX_GROUPS.to_vec(),
+            signature_verification_algorithms: rustls::crypto::WebPkiSupportedAlgorithms { all: &[], mapping: &[] },
+            secure_random: &TlsServerRng,
+            key_provider: &TlsServerKeys,
+        }
+    }
+
+    #[derive(Debug)]
+    struct TlsServerRng;
+
+    impl rustls::crypto::SecureRandom for TlsServerRng {
+        fn fill(&self, buf: &mut [u8]) -> Result<(), rustls::crypto::GetRandomFailed> {
+            use std::io::Read;
+            std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|_| rustls::crypto::GetRandomFailed)
+        }
+    }
+
+    #[derive(Debug)]
+    struct TlsServerKeys;
+
+    impl rustls::crypto::KeyProvider for TlsServerKeys {
+        fn load_private_key(&self, key_der: rustls::pki_types::PrivateKeyDer<'static>) -> Result<std::sync::Arc<dyn rustls::sign::SigningKey>, rustls::Error> {
+            rustls::crypto::ring::sign::any_supported_type(&key_der)
+        }
+    }
+
     /// A self-signed certificate for `localhost`: the server's side, and a client that trusts it.
     fn localhost_tls() -> (std::sync::Arc<rustls::ServerConfig>, ureq::tls::TlsConfig) {
         use std::sync::Arc;
@@ -1930,7 +1960,7 @@ mod tests {
         let cert = key.cert.der().clone();
         let private = rustls::pki_types::PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
         let server_cfg = Arc::new(
-            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            rustls::ServerConfig::builder_with_provider(Arc::new(tls_server_crypto_provider()))
                 .with_safe_default_protocol_versions()
                 .unwrap()
                 .with_no_client_auth()

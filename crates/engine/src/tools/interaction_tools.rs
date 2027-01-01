@@ -1687,6 +1687,36 @@ fn core_action_approve(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, T
     })
 }
 
+/// Whether opening `p` goes through `dir`. [`may_reach`] follows every link to the leaf, so a
+/// file in `/etc` that is itself a link into the Nix store would not count as `/etc`; a prefix
+/// that is a link into `dir` still does, which is the folder the builder opened.
+fn goes_through(dir: &Path, p: &Path) -> bool {
+    let in_dir = |q: &Path| inside(dir, q) || crate::workspace::real_path(dir).is_some_and(|d| inside(&d, q));
+    if may_reach(dir, p) {
+        return true;
+    }
+    let mut cur = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                cur.pop();
+            }
+            other => cur.push(other.as_os_str()),
+        }
+        if in_dir(&cur) {
+            return true;
+        }
+        if let Ok(target) = std::fs::read_link(&cur) {
+            cur = if target.is_absolute() { target } else { cur.parent().unwrap_or_else(|| Path::new("")).join(target) };
+            if in_dir(&cur) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Which kind an action the policy asks about is, for the project's choices
 /// (`Manifest::approvals`).
 pub fn kind_of(ws: Option<&Workspace>, tool: &str, input: &Value) -> ActionKind {
@@ -1695,8 +1725,9 @@ pub fn kind_of(ws: Option<&Workspace>, tool: &str, input: &Value) -> ActionKind 
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
             let target = if tool == "NotebookEdit" { s("notebook_path") } else { s("file_path") };
             let system = |p: &Path| {
-                // Followed through links: a link in app/ to a system folder is that folder.
-                SYSTEM_DIRS.iter().any(|d| may_reach(Path::new(d), p))
+                // Followed through links: a link in app/ to a system folder is that folder, even
+                // when a file in that folder is itself a link out of it.
+                SYSTEM_DIRS.iter().any(|d| goes_through(Path::new(d), p))
                     // The inbox (where answers are written), the manifest and the other records
                     // stay out of reach.
                     || ws.is_some_and(|w| w.is_own_record(p))

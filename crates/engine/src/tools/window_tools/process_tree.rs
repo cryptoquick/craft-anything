@@ -21,9 +21,13 @@ pub(super) fn snapshot(cancel: &crate::tool::CancelToken) -> Result<String, Tool
         ])
     };
     #[cfg(not(windows))]
-    // One `-o` per column: after `=` the rest of the argument is the header (POSIX), so FreeBSD
-    // reads `pid=,ppid=` as one `pid` column headed ",ppid=" and no parent is ever listed.
-    let command = Process::new("/bin/ps").args(["-A", "-o", "pid=", "-o", "ppid="]);
+    let command = {
+        // One `-o` per column: after `=` the rest of the argument is the header (POSIX), so FreeBSD
+        // reads `pid=,ppid=` as one `pid` column headed ",ppid=" and no parent is ever listed.
+        // NixOS has no /bin/ps; a bare name is looked up on PATH.
+        let ps = if std::path::Path::new("/bin/ps").is_file() { "/bin/ps" } else { "ps" };
+        Process::new(ps).args(["-A", "-o", "pid=", "-o", "ppid="])
+    };
     let cancel = cancel.clone();
     let out = command
         .timeout(Duration::from_secs(10))
@@ -195,7 +199,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn snapshot_finds_an_owned_child_on_this_host() {
-        let mut child = Process::new("/bin/sleep").arg("20").timeout(Duration::from_secs(30)).spawn().unwrap();
+        // NixOS has no /bin/sleep; a bare name is looked up on PATH.
+        let sleep = if std::path::Path::new("/bin/sleep").is_file() { "/bin/sleep" } else { "sleep" };
+        let mut child = Process::new(sleep).arg("20").timeout(Duration::from_secs(30)).spawn().unwrap();
         let family = snapshot(&crate::CancelToken::default()).map(|text| descendants(std::process::id(), &text));
         assert!(child.kill_and_wait(Duration::from_secs(5)));
         assert!(family.unwrap().contains(&child.pid()));
