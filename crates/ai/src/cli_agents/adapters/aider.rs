@@ -224,6 +224,8 @@ fn remote_setup_line(options: &BackendOptions) -> String {
 }
 
 const REMOTE_SETUP: &str = r#"
+# ssh's default PATH is often /usr/bin:/bin, which has no awk or wc on NixOS.
+export PATH="/usr/bin:/bin:/run/current-system/sw/bin${PATH:+:$PATH}"
 command -v awk >/dev/null && command -v wc >/dev/null || exit 12
 # The SSH runner starts Aider in the login folder; ~/.env is also the default dotenv.
 small_file() {
@@ -311,8 +313,8 @@ BEGIN {
     if (model == "") model=trim(ENVIRON["AIDER_MODEL"])
     if (model == "") model=conf_model
     if (mode == "openrouter" || (mode == "discover" && model ~ /^openrouter\//))
-        exit (router || has_key("OPENROUTER_API_KEY")) ? 0 : 11
-    if (mode == "configured" || model != "" || any) exit 0
+        exit (router == 1 || has_key("OPENROUTER_API_KEY")) ? 0 : 11
+    if (mode == "configured" || model != "" || any == 1) exit 0
     split(keys, defaults, " ")
     for (i in defaults) if (has_key(defaults[i])) exit 0
     exit 10

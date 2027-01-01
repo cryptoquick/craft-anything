@@ -37,12 +37,12 @@ miniz_oxide = { workspace = true }
 object = { workspace = true }
 rustc-demangle = { workspace = true }
 semver = "1"
-sha2 = { workspace = true }
+sha2 = "0.11"
 # Signature verification (pure Rust, verified wasm32-unknown-unknown-safe).
-rsa = { version = "0.9", default-features = false, features = ["sha2"] }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "sha256"] }
-p384 = { version = "0.13", default-features = false, features = ["ecdsa"] }
-sha1 = { version = "0.10", default-features = false, features = ["oid"] }
+rsa = { version = "0.10", default-features = false, features = ["encoding", "pkcs1v15"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "sha256", "getrandom"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "getrandom"] }
+sha1 = { version = "0.11", default-features = false, features = ["oid"] }
 # Firmware decompressors (pure Rust, verified wasm32-unknown-unknown-safe).
 lzma-rs = "0.3"
 bzip2-rs = "0.1"
@@ -54,3 +54,4 @@ texture2ddecoder = "0.1.2"
 wasmparser = { workspace = true }
 wasmprinter = { workspace = true }
 craft-anything-testkit = { workspace = true }
+rand = "0.10"

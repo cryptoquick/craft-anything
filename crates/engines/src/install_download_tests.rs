@@ -82,6 +82,36 @@ fn payload(_: &str) -> String {
     format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", PAYLOAD.len(), String::from_utf8_lossy(PAYLOAD))
 }
 
+// ring::default_provider is deprecated (no PQ KEX). aws_lc_rs is not compiled for this crate's rustls features.
+fn tls_server_crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::CryptoProvider {
+        cipher_suites: rustls::crypto::ring::DEFAULT_CIPHER_SUITES.to_vec(),
+        kx_groups: rustls::crypto::ring::DEFAULT_KX_GROUPS.to_vec(),
+        signature_verification_algorithms: rustls::crypto::WebPkiSupportedAlgorithms { all: &[], mapping: &[] },
+        secure_random: &TlsServerRng,
+        key_provider: &TlsServerKeys,
+    }
+}
+
+#[derive(Debug)]
+struct TlsServerRng;
+
+impl rustls::crypto::SecureRandom for TlsServerRng {
+    fn fill(&self, buf: &mut [u8]) -> Result<(), rustls::crypto::GetRandomFailed> {
+        use std::io::Read;
+        std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|_| rustls::crypto::GetRandomFailed)
+    }
+}
+
+#[derive(Debug)]
+struct TlsServerKeys;
+
+impl rustls::crypto::KeyProvider for TlsServerKeys {
+    fn load_private_key(&self, key_der: rustls::pki_types::PrivateKeyDer<'static>) -> Result<std::sync::Arc<dyn rustls::sign::SigningKey>, rustls::Error> {
+        rustls::crypto::ring::sign::any_supported_type(&key_der)
+    }
+}
+
 struct Tls {
     server: Arc<rustls::ServerConfig>,
     agent: ureq::Agent,
@@ -92,7 +122,7 @@ impl Tls {
         let key = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let cert = key.cert.der().clone();
         let private = rustls::pki_types::PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
-        let server = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let server = rustls::ServerConfig::builder_with_provider(Arc::new(tls_server_crypto_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()

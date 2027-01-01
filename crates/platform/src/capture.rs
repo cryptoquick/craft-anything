@@ -1304,7 +1304,9 @@ mod tests {
         if !sh_available() {
             return;
         }
-        let script = "/bin/sh -c 'trap \"\" TERM HUP; exec /bin/sleep 12' & exec /bin/sleep 12";
+        // NixOS has no /bin/sleep; a bare name is looked up on PATH.
+        let sleep = if std::path::Path::new("/bin/sleep").is_file() { "/bin/sleep" } else { "sleep" };
+        let script = format!("/bin/sh -c 'trap \"\" TERM HUP; exec {sleep} 12' & exec {sleep} 12");
         let spec = Spec {
             executable: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
@@ -1366,8 +1368,10 @@ mod tests {
         if !sh_available() {
             return;
         }
+        // NixOS has no /bin/cat; a bare name is looked up on PATH.
+        let cat = if std::path::Path::new("/bin/cat").is_file() { "/bin/cat" } else { "cat" };
         let spec = Spec {
-            executable: "/bin/cat".into(),
+            executable: cat.into(),
             args: Vec::new(),
             cwd: None,
             env: Vec::new(),

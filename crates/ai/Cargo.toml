@@ -34,13 +34,14 @@ yaml-rust2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust"] }
+# v1 is required: keyring 4.2.0 compile_error!s unless v1 or cli is on; v1 is Entry plus the zbus store.
+keyring = { version = "4.2.0", default-features = false, features = ["v1", "zbus-secret-service-keyring-store"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3", default-features = false, features = ["apple-native"] }
+keyring = { version = "4.2.0", default-features = false, features = ["v1", "apple-native-keyring-store"] }
 
 [target.'cfg(windows)'.dependencies]
-keyring = { version = "3", default-features = false, features = ["windows-native"] }
+keyring = { version = "4.2.0", default-features = false, features = ["v1", "windows-native-keyring-store"] }
 
 [dev-dependencies]
 # Makes the test pictures and decodes what was sent (the version the engine's tests use).

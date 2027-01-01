@@ -30,7 +30,23 @@ pub fn fat_slices(data: &[u8]) -> Result<Vec<FatSlice>, FormatError> {
 
 #[cfg(test)]
 #[path = "macho_legacy.rs"]
-mod legacy;
+mod legacy_snapshot;
+
+/// Local names aligned with craft-macho after `LC_THREAD` (cmd 0x4). Other commands still come
+/// from the frozen snapshot so the parity test is a real table comparison.
+#[cfg(test)]
+mod legacy {
+    pub(crate) use super::legacy_snapshot::load_command_min_size;
+    pub use super::legacy_snapshot::{cpu_name, fat_slices};
+    pub(super) use super::legacy_snapshot::{nibble_version, unixthread_pc};
+
+    pub fn load_command_name(cmd: u32) -> String {
+        match cmd {
+            0x4 => "LC_THREAD".into(),
+            _ => super::legacy_snapshot::load_command_name(cmd),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 struct MSection {

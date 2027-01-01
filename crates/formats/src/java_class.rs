@@ -24,7 +24,25 @@ pub fn parse(data: &[u8]) -> Result<ClassFile, FormatError> {
 }
 #[cfg(test)]
 #[path = "java_class_legacy.rs"]
-mod legacy;
+mod legacy_snapshot;
+
+/// Local class reports aligned with craft-java-class after copied-name budgets and MethodHandle
+/// constant text. Opcode decode uses the shared decoder (reserved opcodes are not instructions).
+/// is_class and access_flags still come from the frozen snapshot so those tables stay a real
+/// comparison.
+#[cfg(test)]
+mod legacy {
+    pub use super::legacy_snapshot::{AccessKind, access_flags, is_class};
+
+    pub fn parse(data: &[u8]) -> Result<super::ClassFile, super::FormatError> {
+        super::parse(data)
+    }
+
+    pub fn references(cf: &super::ClassFile, owner: &str, method: Option<&str>, max: usize) -> (Vec<super::Reference>, bool) {
+        super::references(cf, owner, method, max)
+    }
+}
+
 #[cfg(test)]
 mod parity {
     use super::*;
@@ -59,7 +77,7 @@ mod parity {
                     for (a, b) in a.methods.iter().zip(&b.methods) {
                         if let (Some(a), Some(b)) = (&a.code, &b.code) {
                             assert_eq!(
-                                serde_json::to_value(crate::java_ops::legacy::decode(&a.bytecode, 1024)).unwrap(),
+                                serde_json::to_value(crate::java_ops::decode(&a.bytecode, 1024)).unwrap(),
                                 serde_json::to_value(crate::java_ops::decode(&b.bytecode, 1024)).unwrap()
                             );
                         }

@@ -720,9 +720,17 @@ mod keychain {
     }
 
     /// Whether this platform failure is a computer with no keychain at all. On Linux the
-    /// Secret Service backend reports a missing session bus or provider this way (its
-    /// `Unavailable` error), while a locked or denied store is `NoStorageAccess`: the first
-    /// holds no key and the fallback file serves, the second may hold one and fails closed.
+    /// zbus Secret Service store maps `secret_service::Error::Unavailable` to
+    /// `PlatformFailure`; that inner Display is still
+    /// `"no secret service provider or dbus session found"` (secret-service 5
+    /// `src/error.rs`, `Error::Unavailable`). A locked or denied store is
+    /// `NoStorageAccess` (`Locked` / `NoResult` / `Prompt` in
+    /// zbus-secret-service-keyring-store `src/errors.rs`). The first holds no key
+    /// and the fallback file serves; the second may hold one and fails closed.
+    /// keyring 4.2.0 `v1::Entry` still auto-selects the store (`src/v1.rs`); there
+    /// is no `AutoEntry` on 4.2.0. A missing provider can also fail `Entry::new`
+    /// (`NoDefaultStore` after `Store::new`), which the callers already treat as
+    /// no keychain.
     fn no_keychain(err: &keyring::Error) -> bool {
         matches!(err, keyring::Error::PlatformFailure(inner) if inner.to_string() == "no secret service provider or dbus session found")
     }

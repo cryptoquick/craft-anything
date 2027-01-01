@@ -57,7 +57,7 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
         return None;
     }
     let spec = build_flavor::profile_spec();
-    let launch = craft_nightly::prepare_launch(build_flavor::COMPILED, &spec, argv, &craft_nightly::StartupOptions::new()).unwrap_or_else(|error| {
+    let launch = build_flavor::prepare_launch(build_flavor::COMPILED, &spec, argv, &craft_nightly::StartupOptions::new()).unwrap_or_else(|error| {
         report_launch_profile_error(&error.to_string());
         std::process::exit(2)
     });

@@ -1,7 +1,8 @@
 //! Build-time channel and `craft-nightly` profile specification for Craft Anything.
 
-use craft_nightly::AppProfileSpec;
 pub use craft_nightly::BuildFlavor;
+use craft_nightly::{AppProfileSpec, Launch, ProfileError, StartupOptions};
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 pub const APP_ID: &str = "craft-anything";
@@ -82,10 +83,45 @@ pub fn version(flavor: BuildFlavor, stable: &str) -> String {
     }
 }
 
+/// Parses nightly/stable startup arguments for this app without installing a process-wide profile.
+///
+/// `craft-nightly` treats `-- --version` as a filename. A trailing `--` plus a sole `--version`
+/// or `-V` is a version query here (plain, launcher, or after `--`). Extra args after `--version`
+/// are not.
+#[cfg(test)]
+pub fn parse_startup(
+    flavor: BuildFlavor,
+    spec: &AppProfileSpec,
+    args: impl IntoIterator<Item = OsString>,
+    options: &StartupOptions,
+) -> Result<Launch, ProfileError> {
+    craft_nightly::parse_startup(flavor, spec, take_launcher_version_separator(args.into_iter().collect()), options)
+}
+
+/// Parses startup arguments, then validates, prepares, and installs the isolated profile
+/// (`craft_nightly::prepare_launch`). Version-only queries skip filesystem preparation and do not
+/// install a profile.
+pub fn prepare_launch(
+    flavor: BuildFlavor,
+    spec: &AppProfileSpec,
+    args: impl IntoIterator<Item = OsString>,
+    options: &StartupOptions,
+) -> Result<Launch, ProfileError> {
+    craft_nightly::prepare_launch(flavor, spec, take_launcher_version_separator(args.into_iter().collect()), options)
+}
+
+fn take_launcher_version_separator(mut args: Vec<OsString>) -> Vec<OsString> {
+    let n = args.len();
+    if n >= 2 && args[n - 2] == "--" && args[n - 1].to_str().is_some_and(|s| matches!(s, "--version" | "-V")) {
+        args.remove(n - 2);
+    }
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_nightly::{Profile, ProfileError, StartupOptions, canonical_profile_root, nightly_flatpak_id, parse_startup, validate_and_prepare_root};
+    use craft_nightly::{Profile, ProfileError, StartupOptions, canonical_profile_root, nightly_flatpak_id, validate_and_prepare_root};
     use std::ffi::OsString;
 
     fn args(values: &[&str]) -> Vec<OsString> {
@@ -166,7 +202,7 @@ mod tests {
         std::fs::write(&root, b"existing file").unwrap();
         let argv = craft_nightly::launch_arguments(&root, &[]);
         assert!(craft_nightly::current().is_none());
-        let result = craft_nightly::prepare_launch(BuildFlavor::NightlyV1, &profile_spec(), argv, &StartupOptions::new());
+        let result = prepare_launch(BuildFlavor::NightlyV1, &profile_spec(), argv, &StartupOptions::new());
         assert!(matches!(result, Err(ProfileError::NotADirectory(_))));
         assert!(craft_nightly::current().is_none());
         assert_eq!(std::fs::read(root).unwrap(), b"existing file");

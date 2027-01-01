@@ -121,7 +121,7 @@ pub struct InnerClass {
 #[derive(Debug, Clone)]
 pub struct ClassFile {
     pub version: Version,
-    pub access: u16,
+    pub _access: u16,
     /// Internal name of this class (`com/example/Main`).
     pub this_class: String,
     /// Internal name of the superclass; `None` only for `java/lang/Object` and modules.
@@ -131,12 +131,15 @@ pub struct ClassFile {
     pub fields: Vec<Member>,
     pub methods: Vec<Member>,
     pub source_file: Option<String>,
-    pub signature: Option<String>,
-    pub inner_classes: Vec<InnerClass>,
+    pub _signature: Option<String>,
+    pub _inner_classes: Vec<InnerClass>,
     /// Class-level annotation types (dotted), with `(runtime)`/`(class)` visibility.
-    pub annotations: Vec<String>,
+    pub _annotations: Vec<String>,
     /// Bootstrap method handle and static arguments, indexed by dynamic pool constants.
     pub bootstrap_methods: Vec<(u16, Vec<u16>)>,
+    pub _deprecated: bool,
+    /// The `Synthetic` attribute (separate from the access flag).
+    pub _synthetic_attr: bool,
     pub pool: Vec<Const>,
     pub warnings: Vec<String>,
 }
@@ -395,6 +398,8 @@ pub fn parse(data: &[u8]) -> Result<ClassFile, FormatError> {
     let mut inner_classes = Vec::new();
     let mut annotations = Vec::new();
     let mut bootstrap_methods = Vec::new();
+    let mut deprecated = false;
+    let mut synthetic_attr = false;
     for a in &attrs {
         match a.name {
             "SourceFile" => {
@@ -414,22 +419,26 @@ pub fn parse(data: &[u8]) -> Result<ClassFile, FormatError> {
             "InnerClasses" => inner_classes = parse_inner_classes(a.info, &pool),
             "RuntimeVisibleAnnotations" => annotations.extend(parse_annotation_types(a.info, &pool, "runtime")),
             "RuntimeInvisibleAnnotations" => annotations.extend(parse_annotation_types(a.info, &pool, "class")),
+            "Deprecated" => deprecated = true,
+            "Synthetic" => synthetic_attr = true,
             _ => {}
         }
     }
     Ok(ClassFile {
         version,
-        access,
+        _access: access,
         this_class,
         super_class,
         interfaces,
         fields,
         methods,
         source_file,
-        signature,
-        inner_classes,
-        annotations,
+        _signature: signature,
+        _inner_classes: inner_classes,
+        _annotations: annotations,
         bootstrap_methods,
+        _deprecated: deprecated,
+        _synthetic_attr: synthetic_attr,
         pool,
         warnings,
     })
@@ -527,10 +536,13 @@ fn parse_members(c: &mut Cursor<'_>, pool: &[Const], warnings: &mut Vec<String>,
             break;
         };
         let mut m = Member { access, name: utf8_of(pool, name_idx).to_string(), descriptor: utf8_of(pool, desc_idx).to_string(), ..Default::default() };
-        let (attrs, _) = read_attrs(c, pool);
+        let (attrs, complete) = read_attrs(c, pool);
+        if !complete {
+            warnings.push(format!("{what} attribute table ended early"));
+        }
         for a in attrs {
             match a.name {
-                "Code" => m.code = parse_code(a.info, pool),
+                "Code" => m.code = parse_code(a.info, pool, warnings),
                 "ConstantValue" => {
                     if let Some(i) = Reader::new(a.info).u16_be(0) {
                         m.constant_value = Some(const_display(pool, i));
@@ -552,7 +564,7 @@ fn parse_members(c: &mut Cursor<'_>, pool: &[Const], warnings: &mut Vec<String>,
     Ok(out)
 }
 
-fn parse_code(info: &[u8], pool: &[Const]) -> Option<Code> {
+fn parse_code(info: &[u8], pool: &[Const], warnings: &mut Vec<String>) -> Option<Code> {
     let mut c = Cursor::new(info);
     let max_stack = c.u16()?;
     let max_locals = c.u16()?;
@@ -565,7 +577,10 @@ fn parse_code(info: &[u8], pool: &[Const]) -> Option<Code> {
         exceptions.push(ExceptionEntry { start_pc, end_pc, handler_pc, catch_type: (catch != 0).then(|| internal_to_dotted(&class_name_at(pool, catch))) });
     }
     let mut line_numbers = Vec::new();
-    let (attrs, _) = read_attrs(&mut c, pool);
+    let (attrs, complete) = read_attrs(&mut c, pool);
+    if !complete {
+        warnings.push("Code attribute table ended early".into());
+    }
     for a in attrs {
         if a.name == "LineNumberTable" {
             let mut lc = Cursor::new(a.info);
@@ -715,14 +730,6 @@ impl ClassFile {
         match self.pool.get(idx as usize) {
             Some(Const::NameAndType(n, d)) => (self.utf8(*n).to_string(), self.utf8(*d).to_string()),
             _ => (format!("<nat#{idx}>"), String::new()),
-        }
-    }
-
-    /// The (name, descriptor) of an `InvokeDynamic` (or `Dynamic`) constant's `NameAndType`.
-    pub fn name_and_type_of_indy(&self, idx: u16) -> Option<(String, String)> {
-        match self.pool.get(idx as usize)? {
-            Const::InvokeDynamic(_, nat) | Const::Dynamic(_, nat) => Some(self.name_and_type(*nat)),
-            _ => None,
         }
     }
 

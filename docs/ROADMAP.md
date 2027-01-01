@@ -936,6 +936,16 @@ been run live.
 - [x] Find Lemonade on its usual port (#2462): `http://127.0.0.1:13305/api/v1` is probed with the
       other usual servers
       — claimed: bflatastic, branch bugfix/r5.4-lemonade-port
+- [x] Find FastFlowLM on its usual loopback port: `http://127.0.0.1:52625/v1` is probed with the
+      other usual servers (`LOCAL_SERVERS`). Look for AI prefers the chat model `/api/ps` says is
+      loaded. A FastFlowLM chat completion that puts the answer in `message` (no `delta`) is
+      applied, including reasoning and cached tokens. Context overflow advice names
+      `FastFlowLM: --ctx-len` and keeps Ollama and LM Studio. Green:
+      `detect::tests::fastflowlm_loopback_is_listed_and_prefers_the_loaded_model`,
+      `openai::tests::fastflowlm_chat_completions_with_reasoning_and_cached_tokens_parse`,
+      `http::tests::context_overflow_advice_names_fastflowlm_ctx_len` (each `running 1 test` then
+      `ok`)
+      — claimed: cryptoquick, branch feature/r5.4-fastflowlm
 - [ ] Check live that LM Studio on `--port 1235` is offered, and where its settings file is on
       Windows, macOS and Linux (`LM_STUDIO_SETTINGS` is from memory of its folders, not verified)
 - [x] "Look for AI" (`detect::probe_local`) saved the first chat model a local server lists; LM
