@@ -58,7 +58,17 @@ pub fn headers(data: &[u8]) -> Result<PeHeaders, FormatError> {
 
 #[cfg(test)]
 #[path = "pe_legacy.rs"]
-mod legacy;
+mod legacy_snapshot;
+
+/// Local PE admission aligned with craft-pe: MZ is required before the `PE\0\0` pointer is trusted.
+#[cfg(test)]
+mod legacy {
+    pub use super::legacy_snapshot::{headers, rich_header, subsystem_name};
+
+    pub fn has_pe_header(data: &[u8]) -> bool {
+        data.starts_with(b"MZ") && super::legacy_snapshot::has_pe_header(data)
+    }
+}
 
 const DIR_NAMES: [&str; 16] = [
     "export",

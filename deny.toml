@@ -8,22 +8,11 @@ all-features = true
 # RustSec advisories: vulnerable, unmaintained or yanked crates are reported.
 yanked = "deny"
 ignore = [
-    # rsa "Marvin attack": a timing leak in operations with a private key. We only verify signatures
-    # with public keys (formats::verify), and no fixed version exists. Revisit when rsa 0.10 lands.
-    { id = "RUSTSEC-2023-0071", reason = "public-key signature verification only; no private-key operations" },
     # zbus_names / zvariant / zvariant_derive are unmaintained (not vulnerable). They come only from
     # Linux-only dependencies: keyring's secret-service backend and accesskit's AT-SPI bridge.
     { id = "RUSTSEC-2026-0370", reason = "unmaintained, Linux-only via keyring and accesskit; tracked in ROADMAP R5.2" },
     { id = "RUSTSEC-2026-0371", reason = "unmaintained, Linux-only via keyring and accesskit; tracked in ROADMAP R5.2" },
     { id = "RUSTSEC-2026-0372", reason = "unmaintained, Linux-only via keyring and accesskit; tracked in ROADMAP R5.2" },
-    # crypto-bigint 0.5.5 via elliptic-curve 0.13 / p256 0.13. p256 0.14 needs sha2 0.11 (workspace is 0.10).
-    { id = "RUSTSEC-2026-0387", reason = "elliptic-curve 0.13.8 requires crypto-bigint ^0.5; p256 0.14 is a breaking bump (sha2 0.11)" },
-    # zbus 4.4.0 via keyring 3.6.3. keyring 4 splits stores and drops the 3.x feature flags.
-    { id = "RUSTSEC-2026-0724", reason = "keyring 3.6.3 requires zbus ^4; keyring 4 is a breaking API" },
-    { id = "RUSTSEC-2026-0740", reason = "keyring 3.6.3 requires zbus ^4; keyring 4 is a breaking API" },
-    { id = "RUSTSEC-2026-0752", reason = "keyring 3.6.3 requires zbus ^4; keyring 4 is a breaking API" },
-    # zvariant 4.2.0 via zbus 4.4.0. No 4.2.2 on crates.io; patched line is 5.15.2+.
-    { id = "RUSTSEC-2026-0741", reason = "zbus 4.4.0 requires zvariant ^4.2.0; no patched 4.x on crates.io" },
     # chrono 0.4 is unmaintained in every version; jiff/time would be a product rewrite.
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4 unmaintained with no safe upgrade; used for local clock in the AI log" },
 ]

@@ -270,9 +270,9 @@ fn ec_named_curve(spki: &[u8]) -> Option<String> {
     (name != "invalid").then_some(name)
 }
 
-fn rsa_key(pkcs1_der: &[u8]) -> Option<rsa::RsaPublicKey> {
+fn rsa_key(pkcs1_der: &[u8]) -> Option<rsa::PublicKey> {
     use rsa::pkcs1::DecodeRsaPublicKey;
-    rsa::RsaPublicKey::from_pkcs1_der(pkcs1_der).ok()
+    rsa::PublicKey::from_pkcs1_der(pkcs1_der).ok()
 }
 
 fn rsa_pkcs1v15(pkcs1_der: &[u8], d: Digest, msg: &[u8], sig: &[u8]) -> Verified {
@@ -1362,19 +1362,19 @@ mod tests {
         use craft_anything_testkit::{android::der_oid, crypto};
         use p384::{
             ecdsa::{Signature, SigningKey, signature::Signer},
-            elliptic_curve::rand_core::OsRng,
+            elliptic_curve::Generate,
         };
         let message = b"both supported named curves retain both SEC1 encodings";
         let original = crypto::p256_spki();
         let (_, point) = der::spki_parts(&original).unwrap();
         let p256_key = p256::ecdsa::VerifyingKey::from_sec1_bytes(point).unwrap();
         let p256_signature = crypto::p256_sign_sha256(message);
-        let p384_key = SigningKey::random(&mut OsRng);
+        let p384_key = SigningKey::generate();
         let p384_signature: Signature = p384_key.sign(message);
         for compressed in [false, true] {
-            let spki = ec_spki_with_parameters(&der_oid("1.2.840.10045.3.1.7"), p256_key.to_encoded_point(compressed).as_bytes());
+            let spki = ec_spki_with_parameters(&der_oid("1.2.840.10045.3.1.7"), p256_key.to_sec1_point(compressed).as_ref());
             assert!(verify_signature(&spki, SigScheme::Ecdsa(Digest::Sha256), message, &p256_signature).is_valid());
-            let spki = ec_spki_with_parameters(&der_oid("1.3.132.0.34"), p384_key.verifying_key().to_encoded_point(compressed).as_bytes());
+            let spki = ec_spki_with_parameters(&der_oid("1.3.132.0.34"), p384_key.verifying_key().to_sec1_point(compressed).as_ref());
             assert!(verify_signature(&spki, SigScheme::Ecdsa(Digest::Sha384), message, p384_signature.to_der().as_bytes()).is_valid());
             assert_eq!(verify_signature(&spki, SigScheme::Ecdsa(Digest::Sha384), b"changed", p384_signature.to_der().as_bytes()), Verified::Invalid);
         }
@@ -1404,12 +1404,12 @@ mod tests {
         };
         use p256::{
             ecdsa::{Signature, SigningKey, signature::Signer},
-            elliptic_curve::rand_core::OsRng,
+            elliptic_curve::Generate,
         };
-        let decoy_key = SigningKey::random(&mut OsRng);
-        let point = decoy_key.verifying_key().to_encoded_point(false);
+        let decoy_key = SigningKey::generate();
+        let point = decoy_key.verifying_key().to_sec1_point(false);
         let algorithm = der(0x30, &[der_oid(EC_PUBLIC_KEY), der_oid("1.2.840.10045.3.1.7")].concat());
-        let spki = der(0x30, &[algorithm, der(0x03, &[&[0], point.as_bytes()].concat())].concat());
+        let spki = der(0x30, &[algorithm, der(0x03, &[&[0], point.as_ref()].concat())].concat());
         let decoy = crypto::make_cert("Shared CA", "Fixture Org", "Shared CA", &spki, "1.2.840.10045.4.3.2", &|message| {
             let signature: Signature = decoy_key.sign(message);
             signature.to_der().as_bytes().to_vec()

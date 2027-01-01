@@ -214,6 +214,13 @@ mod tests {
         std::fs::read_dir(dir).map(|rd| rd.flatten().count()).unwrap_or(0)
     }
 
+    /// Pause between sweep attempts. A program another test starts can hold a copy of this
+    /// process's open files until it runs, so `try_lock` fails and that sweep counts no try. A
+    /// tight loop burns the attempt budget before the lock clears.
+    fn wait_for_record_lock() {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
     /// The owner of `a_killed_turns_session_is_deleted_by_the_next_sweep`: records a session, then
     /// ends the process without cleaning up, as a crash or a kill does. Run as an ordinary test, it
     /// does nothing.
@@ -261,6 +268,7 @@ mod tests {
                 break;
             }
             assert_eq!(records(&records_dir), 1, "kept for the next sweep");
+            wait_for_record_lock();
         }
         assert_eq!(*asked.lock().unwrap_or_else(PoisonError::into_inner), [("agent-cli".into(), "ses_startup".into(), None)]);
         assert_eq!(said.len(), 1, "{said:?}");
@@ -282,6 +290,7 @@ mod tests {
                 }
             }
             assert_eq!(records(&records_dir), 1, "kept for the next sweep");
+            wait_for_record_lock();
         }
         assert_eq!(asked.lock().unwrap_or_else(PoisonError::into_inner).len(), 1, "one try isn't a give-up yet");
         assert_eq!(records(&records_dir), 1, "kept for the next sweep");
@@ -316,6 +325,7 @@ mod tests {
                 break;
             }
             assert_eq!(records(d.path()), 1, "kept for the next sweep");
+            wait_for_record_lock();
         }
         assert!(said.len() == 1 && said[0].contains("ses_stuck") && said[0].contains("Do it by hand."), "{said:?}");
         assert_eq!(records(d.path()), 0);
@@ -416,6 +426,7 @@ mod tests {
                     break;
                 }
                 assert_eq!(records(d.path()), 1, "record stays while retrying");
+                wait_for_record_lock();
             }
             let calls = asked_fail.lock().unwrap_or_else(PoisonError::into_inner).clone();
             assert_eq!(calls.len(), TRIES as usize);
@@ -434,6 +445,7 @@ mod tests {
                 if !fourth.is_empty() {
                     break;
                 }
+                wait_for_record_lock();
             }
             assert_eq!(asked_fail.lock().unwrap_or_else(PoisonError::into_inner).len(), (TRIES + 1) as usize);
             assert_eq!(records(d.path()), 1, "SSH session record must stay on disk on subsequent unreachable sweeps");
@@ -448,6 +460,7 @@ mod tests {
                 if !recovered.is_empty() {
                     break;
                 }
+                wait_for_record_lock();
             }
             assert_eq!(*asked_ok.lock().unwrap_or_else(PoisonError::into_inner), [("agent-cli".into(), "ses_remote".into(), Some("studio-mac".into()))]);
             assert_eq!(recovered.len(), 1, "{recovered:?}");
@@ -476,6 +489,7 @@ mod tests {
                 if !said.is_empty() {
                     break;
                 }
+                wait_for_record_lock();
             }
             let calls = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
             assert_eq!(calls.len(), TRIES as usize, "{code:?} / {host:?}");
@@ -498,6 +512,7 @@ mod tests {
             if !said.is_empty() {
                 break;
             }
+            wait_for_record_lock();
         }
         assert_eq!(records(d.path()), 1, "saturated unreachable SSH record stays on disk");
         assert!(said.len() == 1 && said[0].contains("studio-mac") && said[0].contains("ses_max"), "{said:?}");
