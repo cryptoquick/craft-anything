@@ -858,6 +858,21 @@ mod tests {
         assert_eq!(probe_local("llama.cpp server", &plain).unwrap().suggestion.model, "deepseek-r1:8b");
     }
 
+    /// FastFlowLM on loopback 52625 is a usual local server; Look for AI prefers the chat model
+    /// `/api/ps` says is loaded, including FastFlowLM's `details` (`family`, `think`, `backend`, `device`).
+    #[test]
+    fn fastflowlm_loopback_is_listed_and_prefers_the_loaded_model() {
+        use crate::tests::serve_routes;
+        const LOOPBACK: (&str, &str) = ("FastFlowLM", "http://127.0.0.1:52625/v1");
+        assert!(LOCAL_SERVERS.contains(&LOOPBACK), "{LOCAL_SERVERS:?}");
+        let probed = servers_to_probe(None, Vec::new());
+        assert!(probed.contains(&(LOOPBACK.0.to_string(), LOOPBACK.1.to_string())), "{probed:?}");
+        const LISTED: &str = r#"{"object":"list","data":[{"id":"deepseek-r1:8b"},{"id":"gemma3:1b"},{"id":"qwen3:8b"}]}"#;
+        const PS: &str = r#"{"models":[{"name":"qwen3:8b","model":"qwen3:8b","details":{"family":"qwen3","think":true,"backend":"flm","device":"npu"}}]}"#;
+        let flm = serve_routes(&[("/v1/models", LISTED), ("/api/ps", PS)]);
+        assert_eq!(probe_local("FastFlowLM", &flm).unwrap().suggestion.model, "qwen3:8b");
+    }
+
     #[test]
     fn specialised_only_servers_are_not_offered_for_chat() {
         for body in [

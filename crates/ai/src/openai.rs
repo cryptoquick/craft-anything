@@ -64,6 +64,7 @@ pub const LOCAL_SERVERS: &[(&str, &str)] = &[
     ("vLLM", "http://127.0.0.1:8000/v1"),
     // Lemonade serves its OpenAI-compatible API under `/api/v1`, not `/v1` (#2462).
     ("Lemonade", "http://127.0.0.1:13305/api/v1"),
+    ("FastFlowLM", "http://127.0.0.1:52625/v1"),
 ];
 
 #[derive(Clone)]
@@ -866,7 +867,8 @@ impl ChatStream {
             self.usage.input_tokens = self.prompt_tokens.unwrap_or(0).saturating_sub(self.usage.cache_read_tokens);
         }
         let Some(choice) = v.get("choices").and_then(Value::as_array).and_then(|a| a.first()) else { return Ok(()) };
-        let d = choice.get("delta").cloned().unwrap_or(Value::Null);
+        // Streamed chunks send `delta`; a complete (non-stream) choice sends `message` instead.
+        let d = choice.get("delta").or_else(|| choice.get("message")).unwrap_or(&Value::Null);
         if let Some(t) = d.get("content").and_then(Value::as_str).filter(|t| !t.is_empty()) {
             self.text.push_str(t);
             on_delta(Delta::Text(t.to_string()));
@@ -1694,6 +1696,89 @@ mod tests {
             st.apply(&SseEvent { event: None, data: usage.to_string() }, &mut |_| {}).unwrap();
         }
         assert_eq!((st.usage.input_tokens, http::Reply::reported(&st).input), (0, None));
+    }
+
+    /// FastFlowLM `/v1/chat/completions`: a complete choice uses `message` with `content` plus
+    /// `reasoning_content`; streamed chunks use `delta`; extra fields must not error; cached prompt
+    /// tokens are `usage.prompt_tokens_details.cached_tokens`, and `input_tokens` is the rest.
+    #[test]
+    fn fastflowlm_chat_completions_with_reasoning_and_cached_tokens_parse() {
+        let prompt_tokens = 14_046u64;
+        let cached_tokens = 14_012u64;
+        let completion_tokens = 18u64;
+        let answer = "Paris is in France.";
+        let thinking = "The user asked where Paris is.";
+        let usage = json!({
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "prompt_tokens_details": {"cached_tokens": cached_tokens, "audio_tokens": 0},
+            "prefill_speed_tps": 700.0,
+            "decoding_speed_tps": 40.0,
+            "flm_prefix_cache": {"lookup": "hit", "matched_tokens": cached_tokens},
+        });
+        let feed = |chunks: &[Value]| {
+            let mut st = ChatStream::default();
+            let mut text = String::new();
+            let mut thought = String::new();
+            for chunk in chunks {
+                st.apply(&SseEvent { event: None, data: chunk.to_string() }, &mut |d| {
+                    if let Delta::Text(t) = d {
+                        text.push_str(&t);
+                    } else if let Delta::Thinking(t) = d {
+                        thought.push_str(&t);
+                    }
+                })
+                .unwrap();
+            }
+            st.apply(&SseEvent { event: None, data: "[DONE]".into() }, &mut |_| {}).unwrap();
+            let r = st.finish("m").unwrap();
+            (text, thought, r)
+        };
+
+        // Live POST shape: complete `choices[0].message`, not `delta`. Generic model id only.
+        let complete = json!({
+            "id": "chatcmpl-generic",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "qwen3:8b",
+            "system_fingerprint": "flm",
+            "choices": [{
+                "index": 0,
+                "logprobs": null,
+                "message": {
+                    "role": "assistant",
+                    "content": answer,
+                    "reasoning_content": thinking,
+                    "refusal": null,
+                },
+                "finish_reason": "stop",
+            }],
+            "usage": usage.clone(),
+            "flm_timing": {"prefill_ms": 12},
+        });
+        let (text, thought, r) = feed(&[complete]);
+        assert_eq!(text, answer, "complete choices[0].message.content");
+        assert_eq!(thought, thinking, "complete choices[0].message.reasoning_content");
+        assert_eq!(r.usage.cache_read_tokens, cached_tokens);
+        assert_eq!(r.usage.input_tokens, prompt_tokens - cached_tokens, "input_tokens = prompt_tokens - cached_tokens");
+        assert_eq!(r.usage.output_tokens, completion_tokens);
+
+        // Streamed chunks: `delta.reasoning_content` then `delta.content`, then usage.
+        let streamed = [
+            json!({"id":"chatcmpl-generic","object":"chat.completion.chunk","created":1,"model":"qwen3:8b","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"The user asked "},"logprobs":null,"finish_reason":null}]}),
+            json!({"choices":[{"index":0,"delta":{"reasoning_content":"where Paris is."},"finish_reason":null}]}),
+            json!({"choices":[{"index":0,"delta":{"content":"Paris is "},"finish_reason":null}]}),
+            json!({"choices":[{"index":0,"delta":{"content":"in France."},"finish_reason":null}]}),
+            json!({"choices":[{"index":0,"delta":{"content":null},"finish_reason":"stop"}]}),
+            json!({"choices":[],"usage": usage, "flm_timing": {"prefill_ms": 12}}),
+        ];
+        let (text, thought, r) = feed(&streamed);
+        assert_eq!(text, answer, "streamed choices[0].delta.content");
+        assert_eq!(thought, thinking, "streamed choices[0].delta.reasoning_content");
+        assert_eq!(r.usage.cache_read_tokens, cached_tokens);
+        assert_eq!(r.usage.input_tokens, prompt_tokens - cached_tokens, "input_tokens = prompt_tokens - cached_tokens");
+        assert_eq!(r.usage.output_tokens, completion_tokens);
     }
 
     #[test]

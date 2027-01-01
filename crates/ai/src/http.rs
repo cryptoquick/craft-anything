@@ -187,7 +187,7 @@ pub fn status_error(what: &str, status: u16, body: &str) -> ToolError {
         .as_ref()
         .and_then(|v| v.pointer("/error/code").and_then(Value::as_str).or_else(|| v.pointer("/error/type").and_then(Value::as_str)).map(str::to_string));
     const RAISE: &str = "Give the model a larger context in its server (Ollama: the Context length setting or OLLAMA_CONTEXT_LENGTH; \
-                         LM Studio: the model's Context Length), or set context_tokens for this AI in Settings → AI so less is sent.";
+                         LM Studio: the model's Context Length; FastFlowLM: --ctx-len), or set context_tokens for this AI in Settings → AI so less is sent.";
     let remediation = match overflow {
         Some((window, _)) => format!("The conversation is longer than the model's context window ({window} tokens). {RAISE}"),
         None if dropped_request => format!(
@@ -744,6 +744,16 @@ mod tests {
     }
 
     #[test]
+    fn context_overflow_advice_names_fastflowlm_ctx_len() {
+        let ollama = "request (69944 tokens) exceeds the available context size (65536 tokens), try increasing it";
+        let body = serde_json::json!({"error": {"message": ollama}}).to_string();
+        let e = status_error("Ollama (local)", 400, &body);
+        let remediation = e.remediation.as_deref().expect("context overflow names how to raise the window");
+        assert!(remediation.contains("FastFlowLM"), "{remediation}");
+        assert!(remediation.contains("--ctx-len"), "{remediation}");
+    }
+
+    #[test]
     fn a_request_the_server_dropped_to_fit_is_a_context_overflow_not_a_server_fault() {
         // #1245: Ollama's own words when its truncation left a Qwen 3.8 model no user message.
         let e = status_error("Ollama (local)", 500, r#"{"error":{"message":"no user query found in messages"}}"#);
@@ -1008,6 +1018,36 @@ mod tests {
         }
     }
 
+    // ring::default_provider is deprecated (no PQ KEX). aws_lc_rs is not compiled for this crate's rustls features.
+    fn tls_server_crypto_provider() -> rustls::crypto::CryptoProvider {
+        rustls::crypto::CryptoProvider {
+            cipher_suites: rustls::crypto::ring::DEFAULT_CIPHER_SUITES.to_vec(),
+            kx_groups: rustls::crypto::ring::DEFAULT_KX_GROUPS.to_vec(),
+            signature_verification_algorithms: rustls::crypto::WebPkiSupportedAlgorithms { all: &[], mapping: &[] },
+            secure_random: &TlsServerRng,
+            key_provider: &TlsServerKeys,
+        }
+    }
+
+    #[derive(Debug)]
+    struct TlsServerRng;
+
+    impl rustls::crypto::SecureRandom for TlsServerRng {
+        fn fill(&self, buf: &mut [u8]) -> Result<(), rustls::crypto::GetRandomFailed> {
+            use std::io::Read;
+            std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|_| rustls::crypto::GetRandomFailed)
+        }
+    }
+
+    #[derive(Debug)]
+    struct TlsServerKeys;
+
+    impl rustls::crypto::KeyProvider for TlsServerKeys {
+        fn load_private_key(&self, key_der: rustls::pki_types::PrivateKeyDer<'static>) -> Result<std::sync::Arc<dyn rustls::sign::SigningKey>, rustls::Error> {
+            rustls::crypto::ring::sign::any_supported_type(&key_der)
+        }
+    }
+
     #[test]
     fn untrusted_self_signed_tls_server_is_rejected_while_trusted_ca_succeeds() {
         use std::io::Write;
@@ -1017,7 +1057,7 @@ mod tests {
         let cert = key.cert.der().clone();
         let private = rustls::pki_types::PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
         let server_cfg = Arc::new(
-            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            rustls::ServerConfig::builder_with_provider(Arc::new(tls_server_crypto_provider()))
                 .with_safe_default_protocol_versions()
                 .unwrap()
                 .with_no_client_auth()
@@ -1084,7 +1124,7 @@ mod tests {
         let cert_pem = key.cert.pem();
         let private = rustls::pki_types::PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
         let server_cfg = Arc::new(
-            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            rustls::ServerConfig::builder_with_provider(Arc::new(tls_server_crypto_provider()))
                 .with_safe_default_protocol_versions()
                 .unwrap()
                 .with_no_client_auth()
